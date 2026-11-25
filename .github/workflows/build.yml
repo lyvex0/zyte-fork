@@ -61,7 +61,7 @@ jobs:
           export KBUILD_BUILD_HOST=github-actions
 
           make O=out ARCH=arm64 vendor/mt6768_defconfig
-          scripts/kconfig/merge_config.sh -m out/.config \
+          KCONFIG_CONFIG=out/.config scripts/kconfig/merge_config.sh -m out/.config \
             arch/arm64/configs/vendor/selene.config
           make O=out ARCH=arm64 olddefconfig
 
