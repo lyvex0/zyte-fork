@@ -1,0 +1,96 @@
+name: Build Zyte Kernel (selene)
+
+on:
+  push:
+    branches: [lineage-24.0]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zyte-selene-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify AnyKernel installer
+        run: |
+          grep -q '\$BB ash anykernel.sh' anykernel/META-INF/com/google/android/update-binary
+          grep -q 'kernel.string=Zyte Kernel' anykernel/anykernel.sh
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl \
+            device-tree-compiler flex git gcc-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabihf libelf-dev libncurses-dev libssl-dev \
+            python3 zip zlib1g-dev
+
+      - name: Cache Clang toolchain
+        uses: actions/cache@v4
+        with:
+          path: clang
+          key: zyte-selene-clang-14.0.6-20261022
+
+      - name: Cache compiler results
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: zyte-selene-ccache-${{ github.sha }}
+          restore-keys: zyte-selene-ccache-
+
+      - name: Build kernel and AnyKernel ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p clang out/target
+          if [[ ! -x clang/bin/clang ]]; then
+            curl -fL --retry 3 \
+              https://github.com/ZyCromerZ/Clang/releases/download/14.0.6-20261022-release/Clang-14.0.6-20261022.tar.gz \
+              | tar -xz -C clang
+          fi
+          export PATH="$PWD/clang/bin:$PATH"
+          export LD_LIBRARY_PATH="$PWD/clang/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export KBUILD_BUILD_USER=github-actions
+          export KBUILD_BUILD_HOST=github-actions
+
+          make O=out ARCH=arm64 vendor/mt6768_defconfig
+          scripts/kconfig/merge_config.sh -m out/.config \
+            arch/arm64/configs/vendor/selene.config
+          make O=out ARCH=arm64 olddefconfig
+
+          ccache --max-size=2G
+          make -j"$(nproc)" O=out ARCH=arm64 \
+            CC="ccache clang" LD=ld.lld LLVM=1 LLVM_IAS=1 \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabihf- \
+            Image.gz-dtb 2>&1 | tee out/build.log
+
+          mkdir -p out/package
+          cp -a anykernel/. out/package/
+          cp out/arch/arm64/boot/Image.gz-dtb out/package/Image.gz-dtb
+          (cd out/package && zip -qr9 ../target/Zyte_Kernel-selene-${GITHUB_SHA::12}.zip .)
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: zyte-selene-${{ github.run_number }}-${{ github.sha }}
+          name: Zyte Kernel selene build ${{ github.run_number }}
+          generate_release_notes: true
+          files: out/target/Zyte_Kernel-selene-*.zip
+          fail_on_unmatched_files: true
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.sha }}
+          path: out/build.log
+          if-no-files-found: warn

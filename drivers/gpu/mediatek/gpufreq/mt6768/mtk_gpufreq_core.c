@@ -55,9 +55,7 @@
 #include "mtk_gpu_log.h"
 #endif
 
-#ifdef CONFIG_MTK_DEVINFO
-#include <linux/nvmem-consumer.h>
-#endif
+#ifdef CONFIG_MTK_DEVINFO#endif
 
 #define DRV_Reg32(addr) readl(addr)
 #define DRV_WriteReg32(addr, val) writel(val, addr)
@@ -2827,34 +2825,9 @@ static int __mt_gpufreq_init_clk(struct platform_device *pdev)
 	return 0;
 }
 
-static void __mt_gpufreq_init_efuse(struct platform_device *pdev)
-{	
-#ifdef CONFIG_MTK_DEVINFO
-	struct nvmem_cell *efuse_cell;
-	unsigned int *efuse_buf;
-	size_t efuse_len;
-#endif
-
-#ifdef CONFIG_MTK_DEVINFO
-	efuse_cell = nvmem_cell_get(&pdev->dev, "efuse_segment_cell");
-	if (IS_ERR(efuse_cell)) {
-		gpufreq_pr_err("@%s: cannot get efuse_segment_cell\n", __func__);
-		PTR_ERR(efuse_cell);
-	}
-
-	efuse_buf = (unsigned int *)nvmem_cell_read(efuse_cell, &efuse_len);
-	nvmem_cell_put(efuse_cell);
-	if (IS_ERR(efuse_buf)) {
-		gpufreq_pr_err("@%s: cannot get efuse_buf of efuse segment\n", __func__);
-	    PTR_ERR(efuse_buf);
-	}
-
-	g_efuse_id = (*efuse_buf & 0xFF);
-	kfree(efuse_buf);
-
-#else
-	g_efuse_id = 0x0;
-#endif /* CONFIG_MTK_DEVINFO */
+static void __mt_gpufreq_init_efuse(void)
+{
+	g_efuse_id = (get_devinfo_with_index(30) & 0xFF);
 
 	if (g_efuse_id == 0xC0
 		|| g_efuse_id == 0x03
@@ -2883,8 +2856,15 @@ static void __mt_gpufreq_init_efuse(struct platform_device *pdev)
 		g_segment_id = MT6769Z_SEGMENT;
 	} else
 		g_segment_id = MT6768_SEGMENT;
-gpufreq_pr_debug("@%s: g_efuse_id = 0x%08X, g_segment_id = %d\n",__func__, g_efuse_id, g_segment_id);
-		
+
+	g_ptpod_ver = (get_devinfo_with_index(50) & 0xF0);
+
+	g_ptpod_ver_over_v2 = (g_ptpod_ver >= 0x20)
+						? true : false;
+
+	gpufreq_pr_debug("@%s: g_efuse_id = 0x%08X, g_segment_id = %d, g_ptpod_ver = 0x%08X, g_ptpod_ver_over_v2 = %d\n",
+		__func__, g_efuse_id, g_segment_id,
+		g_ptpod_ver, g_ptpod_ver_over_v2);
 }
 
 static void __mt_gpufreq_init_others(void)
@@ -2956,7 +2936,7 @@ static int __mt_gpufreq_pdrv_probe(struct platform_device *pdev)
 		return ret;
 
 	/* check efuse_id and set the corresponding segment_id */
-	__mt_gpufreq_init_efuse(pdev);
+	__mt_gpufreq_init_efuse();
 
 	/* init opp table */
 	__mt_gpufreq_setup_opp_table(g_opp_table_segment,
