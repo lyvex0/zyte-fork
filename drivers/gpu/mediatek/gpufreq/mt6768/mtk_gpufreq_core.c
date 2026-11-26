@@ -55,8 +55,6 @@
 #include "mtk_gpu_log.h"
 #endif
 
-#ifdef CONFIG_MTK_DEVINFO#endif
-
 #define DRV_Reg32(addr) readl(addr)
 #define DRV_WriteReg32(addr, val) writel(val, addr)
 /**
